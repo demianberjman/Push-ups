@@ -15,7 +15,8 @@ final class CloudSync {
         }
     }
 
-    let container = CKContainer.default()
+    /// Se crea recién cuando hace falta: así la app abre aunque iCloud no esté configurado (por ejemplo, en los tests).
+    lazy var container = CKContainer.default()
     private(set) var zoneID: CKRecordZone.ID?
     private(set) var isOwner = true
 
