@@ -1,0 +1,13 @@
+# Xcode
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+.DS_Store
+# Generados por XcodeGen
+ClubDeLas100/Info.plist
+ClubDeLas100/ClubDeLas100.entitlements
