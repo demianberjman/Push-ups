@@ -29,18 +29,23 @@ struct RootView: View {
 
 struct MainTabView: View {
     @EnvironmentObject var store: AppStore
+    @State private var tab = UserDefaults.standard.string(forKey: "tab") ?? "hoy"
 
     var body: some View {
         ZStack(alignment: .top) {
-            TabView {
+            TabView(selection: $tab) {
                 HoyView()
                     .tabItem { Label("Hoy", systemImage: "soccerball") }
+                    .tag("hoy")
                 LigaView()
                     .tabItem { Label("Liga", systemImage: "list.number") }
+                    .tag("liga")
                 CopaView()
                     .tabItem { Label("Copa", systemImage: "trophy") }
+                    .tag("copa")
                 ProgresoView()
                     .tabItem { Label("Progreso", systemImage: "chart.bar") }
+                    .tag("prog")
             }
             .tint(Theme.gold)
 

@@ -2,7 +2,7 @@ name: iOS
 
 on:
   push:
-    branches: ['**']
+    branches-ignore: ['ci-capturas']
   workflow_dispatch:
 
 concurrency:
@@ -14,6 +14,8 @@ jobs:
     name: Compilar y testear
     runs-on: macos-15
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -43,6 +45,7 @@ jobs:
             -project ClubDeLas100.xcodeproj \
             -scheme ClubDeLas100 \
             -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             | tee build.log \
             | { grep -E "error:|Test Case .*(passed|failed)|Executed|\*\* (BUILD|TEST)" || true; }
@@ -50,3 +53,36 @@ jobs:
       - name: Errores de compilación
         if: failure()
         run: grep -E "error:" -A3 build.log | head -150 || true
+
+      - name: Capturas de pantalla con datos de ejemplo
+        run: |
+          UDID="${{ steps.sim.outputs.udid }}"
+          BUNDLE=com.example.clubdelas100
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "21:30" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+          APP=$(find build/Build/Products -path "*iphonesimulator*" -name "ClubDeLas100.app" | head -1)
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p capturas
+          for v in "hoy:" "liga:" "copa:" "prog:" "hoy:load" "hoy:settings"; do
+            tab="${v%%:*}"; sheet="${v#*:}"
+            name="$tab"; [ -n "$sheet" ] && name="$tab-$sheet"
+            xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+            if [ -n "$sheet" ]; then
+              xcrun simctl launch "$UDID" "$BUNDLE" -demo -tab "$tab" -sheet "$sheet"
+            else
+              xcrun simctl launch "$UDID" "$BUNDLE" -demo -tab "$tab"
+            fi
+            sleep 6
+            xcrun simctl io "$UDID" screenshot "capturas/$name.png"
+          done
+          ls -la capturas
+
+      - name: Publicar las capturas en la rama ci-capturas
+        run: |
+          cd capturas
+          git init -q
+          git checkout -q -b ci-capturas
+          git add .
+          git -c user.name="ci" -c user.email="ci@users.noreply.github.com" commit -qm "Capturas de ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-capturas

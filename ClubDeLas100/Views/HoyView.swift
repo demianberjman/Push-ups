@@ -11,6 +11,7 @@ struct HoyView: View {
     @State private var loading: LoadTarget?
     @State private var showSettings = false
     @State private var confirmComodin = false
+    private static var demoSheetShown = false
 
     var body: some View {
         let match = store.todayMatch
@@ -39,6 +40,15 @@ struct HoyView: View {
             .refreshable { await store.refresh() }
         }
         .foregroundStyle(Theme.text)
+        .onAppear {
+            guard AppStore.isDemo, !HoyView.demoSheetShown else { return }
+            HoyView.demoSheetShown = true
+            switch UserDefaults.standard.string(forKey: "sheet") {
+            case "load": loading = LoadTarget(day: store.today, entry: nil)
+            case "settings": showSettings = true
+            default: break
+            }
+        }
         .sheet(item: $loading) { t in
             LoadSheet(day: t.day, entry: t.entry).presentationDetents([.medium, .large])
         }

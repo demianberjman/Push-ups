@@ -37,7 +37,9 @@ final class AppStore: ObservableObject {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         fileURL = dir.appendingPathComponent("estado.json")
-        if let data = try? Data(contentsOf: fileURL), let s = try? JSONDecoder().decode(LocalState.self, from: data) {
+        if AppStore.isDemo {
+            local = AppStore.demoState()
+        } else if let data = try? Data(contentsOf: fileURL), let s = try? JSONDecoder().decode(LocalState.self, from: data) {
             local = s
         } else {
             local = LocalState()
@@ -459,9 +461,44 @@ final class AppStore: ObservableObject {
         }
     }
 
+    // MARK: Modo demo
+
+    /// Se abre con el argumento `-demo`: datos de ejemplo y nada de iCloud. Sirve para las capturas automáticas.
+    static var isDemo: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
+
+    static func demoState() -> LocalState {
+        var s = LocalState()
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let start = cal.date(byAdding: .day, value: -24, to: today) ?? today
+        s.role = .owner
+        s.onboarded = true
+        s.team = TeamConfig(club: "boc", startDate: DayFormat.iso.string(from: start))
+        s.members = [
+            Role.owner.rawValue: Member(role: .owner, name: "Papá", targets: [TargetStep(from: 0, value: 100)]),
+            Role.guest.rawValue: Member(role: .guest, name: "Lucas", targets: [TargetStep(from: 0, value: 50)]),
+        ]
+        let misses: [Int: (Int, Int)] = [2: (80, 50), 8: (30, 20), 11: (75, 50), 17: (60, 50), 20: (85, 50), 22: (65, 50)]
+        func at(_ day: Int, _ hour: Int, _ minute: Int) -> Date {
+            let d = cal.date(byAdding: .day, value: day, to: start) ?? start
+            return cal.date(bySettingHour: hour, minute: minute, second: 0, of: d) ?? d
+        }
+        for d in 0..<24 {
+            let (p, l) = misses[d] ?? (100, 50)
+            s.entries.append(Entry(id: "demo-p-\(d)", role: .owner, day: d, count: p, createdAt: at(d, 19, 10)))
+            s.entries.append(Entry(id: "demo-l-\(d)", role: .guest, day: d, count: l, createdAt: at(d, 17, 40)))
+        }
+        s.entries.append(Entry(id: "demo-p-24a", role: .owner, day: 24, count: 25, createdAt: at(24, 8, 5)))
+        s.entries.append(Entry(id: "demo-p-24b", role: .owner, day: 24, count: 30, createdAt: at(24, 13, 20)))
+        s.entries.append(Entry(id: "demo-l-24", role: .guest, day: 24, count: 50, createdAt: at(24, 17, 10)))
+        s.lastResultSeen = 23
+        return s
+    }
+
     // MARK: Disco
 
     private func persist() {
+        if AppStore.isDemo { return }
         if let data = try? JSONEncoder().encode(local) {
             try? data.write(to: fileURL, options: .atomic)
         }
