@@ -350,9 +350,13 @@ struct TeamColumn: View {
 struct InviteButton: View {
     @EnvironmentObject var store: AppStore
     @State private var url: URL?
+    @State private var failed = false
     var body: some View {
         Group {
-            if let url {
+            if failed {
+                Text("No se pudo traer el link de invitación. Revisá la conexión y volvé a entrar.")
+                    .font(.system(size: 13)).foregroundStyle(Theme.mute)
+            } else if let url {
                 ShareLink(item: url, message: Text("Sumate a nuestro equipo en Club de las 100:")) {
                     Text("Mandar la invitación de nuevo").font(.system(size: 15, weight: .semibold))
                         .frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -362,6 +366,9 @@ struct InviteButton: View {
                 ProgressView().tint(Theme.gold)
             }
         }
-        .task { url = await store.shareURL() }
+        .task {
+            url = await store.shareURL()
+            failed = url == nil
+        }
     }
 }

@@ -200,11 +200,12 @@ struct CopaState {
     init(edition: Int, start: Int, club: String) {
         self.edition = edition
         self.start = start
-        var pool = (Teams.foreign.map { $0.id } + Teams.argentineCopa).filter { $0 != club }
-        pool = Sim.shuffled(pool, seed: "copa-\(edition)")
-        group = [club] + Array(pool[0..<3])
+        // Como en la Copa real, en el grupo no hay otros equipos argentinos; recién aparecen en los cruces.
+        let foreign = Sim.shuffled(Teams.foreign.map { $0.id }, seed: "copa-\(edition)")
+        group = [club] + Array(foreign[0..<3])
         table = Standings(group)
-        bracket = [club] + Array(pool[3..<18])
+        let rest = Sim.shuffled(Array(foreign[3...]) + Teams.argentineCopa.filter { $0 != club }, seed: "copa-\(edition)-llave")
+        bracket = [club] + Array(rest[0..<15])
         opp["o"] = bracket[1]
     }
 

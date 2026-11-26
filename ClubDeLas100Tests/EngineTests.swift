@@ -87,6 +87,15 @@ final class EngineTests: XCTestCase {
         XCTAssertLessThanOrEqual(copaDays.last! - copaDays.first!, 42)
     }
 
+    func testNoArgentineRivalsInGroup() {
+        for edition in 1...5 {
+            let c = CopaState(edition: edition, start: 1, club: "boc")
+            XCTAssertTrue(c.group.dropFirst().allSatisfy { !Teams.ligaIds.contains($0) })
+            XCTAssertEqual(Set(c.bracket).count, 16)
+            XCTAssertTrue(Set(c.group.dropFirst()).isDisjoint(with: c.bracket))
+        }
+    }
+
     func testNextEditionWaitsFourWeeks() {
         // Pierden todo: quedan afuera en grupos y la próxima Copa arranca 4 semanas después.
         let s = Season.build(club: "boc", weekday0: monday, days: Array(repeating: loss, count: 30), actas: [:])
