@@ -11,6 +11,7 @@ struct ProgresoView: View {
         let total: Int
         let target: Int
         let isToday: Bool
+        let label: String
         var id: Int { day }
         var met: Bool { total >= target }
     }
@@ -53,7 +54,8 @@ struct ProgresoView: View {
     private func stats(_ r: Role) -> [DayStat] {
         guard store.today >= 0 else { return [] }
         return (0...store.today).filter { !store.isRest($0) }.map {
-            DayStat(day: $0, total: store.total(r, $0), target: store.target(r, $0), isToday: $0 == store.today)
+            DayStat(day: $0, total: store.total(r, $0), target: store.target(r, $0), isToday: $0 == store.today,
+                    label: $0 == store.today ? "hoy" : String(Calendar.current.component(.day, from: store.date(of: $0))))
         }
     }
 
@@ -90,8 +92,7 @@ struct ProgresoView: View {
             }
             Chart {
                 ForEach(last) { d in
-                    BarMark(x: .value("Día", d.isToday ? "hoy" : "\(Calendar.current.component(.day, from: store.date(of: d.day)))"),
-                            y: .value("Push-ups", d.total))
+                    BarMark(x: .value("Día", d.label), y: .value("Push-ups", d.total))
                         .foregroundStyle(d.met ? Theme.gold : Theme.unmet)
                         .opacity(d.isToday ? 0.6 : 1)
                         .cornerRadius(4)

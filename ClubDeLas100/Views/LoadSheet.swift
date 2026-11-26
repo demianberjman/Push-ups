@@ -34,7 +34,9 @@ struct LoadSheet: View {
 
             HStack(spacing: 22) {
                 stepButton("minus") { value = max(0, value - 5) }
-                TextField("0", value: $value, format: .number)
+                TextField("0", text: Binding(
+                    get: { value == 0 ? "" : String(value) },
+                    set: { value = min(300, Int($0.filter(\.isNumber)) ?? 0) }))
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.center)
                     .font(Theme.mono(60))

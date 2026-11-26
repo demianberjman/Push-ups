@@ -31,6 +31,7 @@ final class AppStore: ObservableObject {
     private let sync = CloudSync()
     private let fileURL: URL
     private var refreshing = false
+    private var flushing = false
 
     init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -320,6 +321,9 @@ final class AppStore: ObservableObject {
     }
 
     func flush() async {
+        guard !flushing else { return }
+        flushing = true
+        defer { flushing = false }
         while let op = local.outbox.first {
             do {
                 switch op {
@@ -334,10 +338,10 @@ final class AppStore: ObservableObject {
                 case .saveComodin(let c):
                     if let r = sync.comodinRecord(c) { try await sync.save([r], policy: .ifServerRecordUnchanged) }
                 }
-                if !local.outbox.isEmpty { local.outbox.removeFirst() }
+                if local.outbox.first == op { local.outbox.removeFirst() }
                 persist()
             } catch let e as CKError where e.code == .serverRecordChanged {
-                if !local.outbox.isEmpty { local.outbox.removeFirst() }
+                if local.outbox.first == op { local.outbox.removeFirst() }
                 persist()
             } catch {
                 return
@@ -362,8 +366,8 @@ final class AppStore: ObservableObject {
         errorText = nil
         now = Date()
         rebuild()
-        detectGoals()
         Reminders.reschedule(self)
+        detectGoals()
     }
 
     private func fetch(fullReset: Bool) async throws {

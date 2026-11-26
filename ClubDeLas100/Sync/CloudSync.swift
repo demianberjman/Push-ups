@@ -4,6 +4,7 @@ import Foundation
 /// Sincronización por iCloud (CloudKit).
 /// El que crea el equipo tiene una zona en su base privada y la comparte entera con un link.
 /// El invitado la ve en su base compartida. Cada uno escribe solo sus registros.
+@MainActor
 final class CloudSync {
     enum SyncError: LocalizedError {
         case noShareURL, notConfigured
