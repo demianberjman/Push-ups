@@ -357,7 +357,10 @@ function statusCard() {
 function upcomingCard() {
   if (!st.season) return '';
   const t = today();
-  const items = t < 0 ? [0, 1, 2].map(d => ({ day: d, match: E.preview(st.season, d) })) : E.upcoming(st.season, t, 3, input(t));
+  // Antes del primer día: el partido del día 0 y los dos siguientes, como si se jugaran en orden.
+  const items = t < 0
+    ? [{ day: 0, match: E.preview(st.season, 0) }, ...E.upcoming(st.season, 0, 2, input(0))]
+    : E.upcoming(st.season, t, 3, input(t));
   const rows = items.map(({ day, match: m }) => {
     const dt = dateOf(day), copa = E.isCopaMatch(m);
     return `<div class="row"><span class="m small">${DS[dt.getDay()]} ${dt.getDate()}</span><span class="comp ${copa ? 'c' : m.comp === 'friendly' ? 'a' : 'l'}">${copa ? 'COPA' : m.comp === 'friendly' ? 'AMIST.' : 'LIGA'}</span>
