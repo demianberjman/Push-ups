@@ -2,6 +2,17 @@
 
 App para iPhone para hacer push-ups todos los días entre dos personas. El que crea el equipo elige el club, y cada día es un partido de Liga o de Copa Libertadores: cada uno que completa su objetivo mete un gol.
 
+## App web (la que usamos ahora)
+
+Se usa desde **https://demianberjman.github.io/Push-ups/**. En el iPhone: abrila en Safari, tocá Compartir → **Agregar a inicio** y usala desde el ícono.
+
+- No hay registro: cada teléfono entra con una cuenta anónima de Supabase. El que crea el equipo recibe un código de 6 letras y el otro se une con ese código.
+- Los datos están en Supabase (`supabase/schema.sql`): cada uno ve solo su equipo y escribe solo lo suyo.
+- El código está en `web/`. El motor del juego (`web/js/engine.js`) es el mismo que el de la versión de iPhone y tiene tests: `node --test web/test/engine.test.mjs`.
+- Cada cambio en `web/` se prueba y se publica solo con GitHub Actions (`.github/workflows/web.yml`).
+
+La versión nativa para iPhone (abajo) queda lista para cuando haya cuenta de Apple Developer.
+
 ## Cómo funciona
 
 - **El partido del día:** si completan los dos, ganan 2–0. Si completa uno, empatan 1–1. Si no completa ninguno, pierden 0–2.
