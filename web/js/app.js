@@ -31,6 +31,7 @@ function nextMonday() {
 const st = {
   loaded: false, error: null, user: null, member: null, team: null, members: {}, entries: [], actas: {}, comodines: [],
   season: null, now: new Date(), tab: 'hoy', progRole: null, sheet: null, modal: null,
+  recovery: null,
   ob: { step: 'welcome', club: 'boc', name: '', target: 100, start: nextMonday(), code: '', newCode: null, busy: false, error: '' },
 };
 let unsub = null;
@@ -123,8 +124,10 @@ async function loadAll() {
   if (!unsub) {
     unsub = D.subscribe(st.team.id, onRemote);
     syncDevice();
+    D.myRecoveryCode().then(c => { st.recovery = c; render(); renderLayerForce(); }).catch(() => {});
   }
 }
+const fmtRecovery = c => (c ? `${c.slice(0, 4)}-${c.slice(4)}` : '…');
 
 /** Guarda la zona horaria del teléfono (para los recordatorios) y renueva la suscripción de avisos. */
 async function syncDevice() {
@@ -338,7 +341,7 @@ function hoy() {
     <div style="display:flex;gap:6px;align-items:center"><button class="icon-btn" data-a="settings" aria-label="Ajustes">${ICONS.gear}</button>
     <span class="who"><i>${esc(pname(me()).charAt(0).toUpperCase())}</i>${pname(me())}</span></div></div>`;
   const err = st.error ? `<div class="card m small">${esc(st.error)}</div>` : '';
-  if (d < 0) return head + err + countdown() + upcomingCard();
+  if (d < 0) return head + err + notices() + countdown() + upcomingCard();
   if (isRest(d)) {
     return head + err + `<div class="card"><b style="font-family:var(--display);font-size:24px;text-transform:uppercase">Día de descanso</b>
       <span class="m">Hoy se usó el comodín: no se juega y no cuenta como derrota. El partido pasa al próximo día.</span></div>` + statusCard() + upcomingCard();
@@ -365,12 +368,20 @@ function hoy() {
   const loadBtn = canEdit(d) ? '<button class="btn" data-a="load">Cargar push-ups</button>' : '';
   const invite = st.members.guest ? '' : `<div class="card"><span class="m">Falta que se una el otro jugador. Pasale este código:</span><div class="code">${esc(st.team.code)}</div><button class="btn ghost" data-a="share">Compartir el código</button></div>`;
   const comodin = comodinAvailable() && canEdit(d) ? '<button class="link" data-a="comodin">¿Enfermo o de viaje? Usar el comodín del mes</button>' : '';
-  const ps = pushState();
+  return head + err + notices() + invite + chips + score + `<div class="card">${pl('owner')}${pl('guest')}</div>` + scen + loadBtn
+    + entriesCard(d, 'Lo que cargaste hoy') + yesterdayCard() + comodin + statusCard() + upcomingCard();
+}
+
+/** Tarjetas para guardar el código de recuperación y activar los avisos. */
+function notices() {
+  const ps = pushState(), oth = other(me());
   const pushCard = (ps === 'off' && !store.get('c100-push-later', false)) || ps === 'install'
     ? `<div class="card"><b>Activá los avisos</b><span class="m small">${ps === 'install' ? 'Para recibir avisos en el iPhone, abrí la app desde el ícono de inicio.' : `Te aviso cuando ${pname(oth)} mete su gol y te recuerdo a la noche si te falta.`}</span>
       ${ps === 'off' ? '<div class="grid2"><button class="btn ghost" data-a="push-later">Ahora no</button><button class="btn" style="font-size:18px;padding:12px" data-a="push-on">Activar</button></div>' : ''}</div>` : '';
-  return head + err + invite + pushCard + chips + score + `<div class="card">${pl('owner')}${pl('guest')}</div>` + scen + loadBtn
-    + entriesCard(d, 'Lo que cargaste hoy') + yesterdayCard() + comodin + statusCard() + upcomingCard();
+  const recCard = st.recovery && !store.get(`c100-rec-saved-${st.team.id}`, false)
+    ? `<div class="card"><b>Guardá tu código de recuperación</b><span class="m small">Si borrás la app o cambiás de teléfono, con este código volvés a tu lugar en el equipo. Sacale una captura o anotalo.</span>
+      <div class="code" style="font-size:30px">${fmtRecovery(st.recovery)}</div><button class="btn ghost" data-a="rec-saved">Ya lo guardé</button></div>` : '';
+  return recCard + pushCard;
 }
 
 function entriesCard(d, title) {
@@ -553,9 +564,15 @@ function onboarding() {
       return `<h1 class="h">Unirte al equipo</h1>${err}<div class="card"><label class="m small" for="ob-code">Código que te pasaron</label>
         <input id="ob-code" class="field" maxlength="6" autocomplete="off" autocapitalize="characters" style="font-family:var(--mono);letter-spacing:.2em;text-transform:uppercase" value="${esc(o.code)}"></div>
         ${profile}<button class="btn" data-a="ob-join" ${o.busy ? 'disabled' : ''}>${o.busy ? 'Uniéndote…' : 'Unirme'}</button><button class="btn ghost" data-a="ob-go" data-v="welcome">Volver</button>`;
+    case 'recover':
+      return `<h1 class="h">Volver a tu equipo</h1>${err}<div class="card"><label class="m small" for="ob-rec">Tu código de recuperación</label>
+        <input id="ob-rec" class="field" maxlength="9" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX" style="font-family:var(--mono);letter-spacing:.15em;text-transform:uppercase" value="${esc(o.rec || '')}">
+        <span class="m small">Está en Ajustes de la app, en el teléfono donde la usabas. Si no lo tenés, pedíselo al que armó la app.</span></div>
+        <button class="btn" data-a="ob-recover" ${o.busy ? 'disabled' : ''}>${o.busy ? 'Buscando…' : 'Volver a mi lugar'}</button><button class="btn ghost" data-a="ob-go" data-v="welcome">Volver</button>`;
     default:
       return `<div class="hero"><h1>Club de las 100</h1><span class="m" style="font-size:17px">Un partido por día entre los dos. Cada uno que completa sus push-ups mete un gol para el equipo.</span></div>
-        ${err}<button class="btn" data-a="ob-go" data-v="club">Crear equipo</button><button class="btn ghost" data-a="ob-go" data-v="join">Tengo un código</button>`;
+        ${err}<button class="btn" data-a="ob-go" data-v="club">Crear equipo</button><button class="btn ghost" data-a="ob-go" data-v="join">Tengo un código de equipo</button>
+        <button class="link" data-a="ob-go" data-v="recover">Ya tenía equipo (borré la app o cambié de teléfono)</button>`;
   }
 }
 
@@ -618,6 +635,8 @@ function settingsHTML() {
       <div class="r small"><span class="m">Comodín del mes</span><span>${comodinAvailable() ? 'disponible' : 'ya usado'}</span></div>
       ${g ? '' : '<button class="btn ghost" data-a="share">Compartir el código</button>'}</div>
     ${pushSettings()}
+    <div class="card" style="background:var(--card2)"><div class="r"><b>Tu código de recuperación</b><b class="n" style="color:var(--gold)">${fmtRecovery(st.recovery)}</b></div>
+      <span class="m small">Si borrás la app o cambiás de teléfono, entrá con "Ya tenía equipo" y este código. Es personal: no lo compartas.</span></div>
     <button class="btn" data-a="set-save">Guardar</button></div></div>`;
 }
 
@@ -714,6 +733,19 @@ document.addEventListener('click', async ev => {
       } catch (e) { o.error = e.message || 'No se pudo crear el equipo.'; }
       o.busy = false; render(); break;
     }
+    case 'ob-recover': {
+      readOb(); if (o.busy) break;
+      if ((o.rec || '').replace(/[^A-Za-z0-9]/g, '').length !== 8) { o.error = 'El código de recuperación tiene 8 letras y números.'; render(); break; }
+      o.busy = true; o.error = ''; render();
+      try {
+        await D.recover(o.rec);
+        st.member = await D.myMembership(st.user.id);
+        store.set('c100-push-on', false);
+        await loadAll();
+      } catch (e) { o.error = e.message || 'No se pudo recuperar el lugar.'; }
+      o.busy = false; render(); break;
+    }
+    case 'rec-saved': store.set(`c100-rec-saved-${st.team.id}`, true); render(); break;
     case 'ob-join': {
       readOb(); if (o.busy) break;
       if (o.code.trim().length !== 6) { o.error = 'El código tiene 6 letras.'; render(); break; }
@@ -731,7 +763,8 @@ document.addEventListener('click', async ev => {
 });
 
 function readOb() {
-  const o = st.ob, n = $('#ob-name'), s = $('#ob-start'), c = $('#ob-code');
+  const o = st.ob, n = $('#ob-name'), s = $('#ob-start'), c = $('#ob-code'), rc = $('#ob-rec');
+  if (rc) o.rec = rc.value.toUpperCase();
   if (n) o.name = n.value;
   if (s && s.value) o.start = s.value;
   if (c) o.code = c.value.toUpperCase();

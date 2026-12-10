@@ -1,6 +1,6 @@
 // Service worker: guarda la app para abrir sin conexión. Siempre intenta la red primero,
 // así una versión nueva se ve apenas se publica.
-const CACHE = 'club100-v2';
+const CACHE = 'club100-v3';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/data.js', 'js/engine.js', 'js/teams.js', 'js/config.js',
   'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-180.png'];
 
@@ -16,7 +16,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return res; })
       .catch(() => caches.match(e.request).then(r => r || caches.match('index.html'))),
   );

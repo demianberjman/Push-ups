@@ -189,3 +189,49 @@ grant select, insert, update, delete on public.push_subscriptions to authenticat
 grant usage on schema public to service_role;
 grant all on all tables in schema public to service_role;
 alter default privileges in schema public grant all on tables to service_role;
+
+-- Recuperación: cada jugador tiene un código personal para volver a su lugar si borra la app o cambia de teléfono.
+create or replace function public.gen_code(n int) returns text language plpgsql volatile as $$
+declare
+  v text := '';
+  chars text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+begin
+  for i in 1..n loop v := v || substr(chars, 1 + floor(random() * length(chars))::int, 1); end loop;
+  return v;
+end $$;
+
+alter table public.members add column if not exists recovery_code text unique default public.gen_code(8);
+update public.members set recovery_code = public.gen_code(8) where recovery_code is null;
+
+-- El código de recuperación no se puede leer desde la tabla (ni siquiera el compañero): solo el propio jugador, con esta función.
+revoke select on public.members from authenticated;
+grant select (team_id, user_id, role, name, targets, reminders, tz, updated_at) on public.members to authenticated;
+
+create or replace function public.my_recovery_code() returns text
+language sql stable security definer set search_path = public as $$
+  select recovery_code from public.members where user_id = auth.uid()
+$$;
+
+create or replace function public.recover_member(p_code text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare
+  v_team uuid;
+  v_old uuid;
+  v_code text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g'));
+begin
+  if auth.uid() is null then raise exception 'Sin sesión'; end if;
+  if exists (select 1 from members where user_id = auth.uid()) then
+    raise exception 'Este teléfono ya está en un equipo';
+  end if;
+  select team_id, user_id into v_team, v_old from members where recovery_code = v_code;
+  if v_team is null then raise exception 'Ese código no corresponde a ningún jugador'; end if;
+  update members set user_id = auth.uid(), updated_at = now() where recovery_code = v_code;
+  update entries set user_id = auth.uid() where user_id = v_old;
+  delete from push_subscriptions where user_id = v_old;
+  return v_team;
+end $$;
+
+revoke all on function public.my_recovery_code() from public, anon;
+revoke all on function public.recover_member(text) from public, anon;
+grant execute on function public.my_recovery_code() to authenticated;
+grant execute on function public.recover_member(text) to authenticated;

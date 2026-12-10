@@ -30,7 +30,7 @@ export async function ensureSession() {
 }
 
 export async function myMembership(uid) {
-  const { data, error } = await sb.from('members').select('*').eq('user_id', uid).maybeSingle();
+  const { data, error } = await sb.from('members').select('team_id,user_id,role,name,targets,reminders,tz,updated_at').eq('user_id', uid).maybeSingle();
   if (error) throw error;
   return data;
 }
@@ -38,7 +38,7 @@ export async function myMembership(uid) {
 export async function loadTeam(teamId) {
   const [team, members, entries, actas, comodines] = await Promise.all([
     sb.from('teams').select('*').eq('id', teamId).single(),
-    sb.from('members').select('*').eq('team_id', teamId),
+    sb.from('members').select('team_id,user_id,role,name,targets,reminders,tz,updated_at').eq('team_id', teamId),
     sb.from('entries').select('*').eq('team_id', teamId).order('created_at'),
     sb.from('actas').select('day,payload').eq('team_id', teamId),
     sb.from('comodines').select('*').eq('team_id', teamId),
@@ -128,6 +128,21 @@ export async function deletePushSubscription(endpoint) {
 /** Manda un aviso: 'goal' al otro jugador, 'test' a este teléfono. */
 export async function notify(type, text) {
   const { data, error } = await sb.functions.invoke('notify', { body: { type, text } });
+  if (error) throw error;
+  return data;
+}
+
+// ---------- Recuperación ----------
+
+/** Vuelve a ocupar el lugar de un jugador en este teléfono, con su código personal. */
+export async function recover(code) {
+  const { data, error } = await sb.rpc('recover_member', { p_code: code });
+  if (error) throw error;
+  return data;
+}
+
+export async function myRecoveryCode() {
+  const { data, error } = await sb.rpc('my_recovery_code');
   if (error) throw error;
   return data;
 }
