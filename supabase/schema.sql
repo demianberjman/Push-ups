@@ -184,3 +184,8 @@ grant select, insert, update, delete on public.entries to authenticated;
 grant select, insert on public.actas to authenticated;
 grant select, insert on public.comodines to authenticated;
 grant select, insert, update, delete on public.push_subscriptions to authenticated;
+
+-- Las funciones del servidor (avisos y recordatorios) usan la cuenta de servicio.
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+alter default privileges in schema public grant all on tables to service_role;

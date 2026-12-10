@@ -14,7 +14,16 @@ const writeOutbox = ops => { try { localStorage.setItem(OUTBOX_KEY, JSON.stringi
 /** Sesión: si no hay, crea una cuenta anónima para este teléfono. */
 export async function ensureSession() {
   const { data } = await sb.auth.getSession();
-  if (data.session) return data.session.user;
+  if (data.session) {
+    // Si la cuenta guardada ya no existe en el servidor, se descarta y se crea otra.
+    const { data: u, error } = await sb.auth.getUser();
+    if (!error && u.user) return u.user;
+    if (error && (error.status === 401 || error.status === 403 || /not exist|invalid/i.test(error.message))) {
+      await sb.auth.signOut({ scope: 'local' });
+    } else {
+      return data.session.user; // sin conexión: se sigue con la sesión guardada
+    }
+  }
   const { data: d, error } = await sb.auth.signInAnonymously();
   if (error) throw error;
   return d.user;
@@ -103,4 +112,22 @@ export const pendingOps = () => readOutbox();
 export async function saveActa(teamId, day, payload) {
   const { error } = await sb.from('actas').insert({ team_id: teamId, day, payload });
   if (error && error.code !== '23505') throw error;
+}
+
+// ---------- Avisos ----------
+
+export async function savePushSubscription(sub) {
+  const { error } = await sb.from('push_subscriptions').upsert({ endpoint: sub.endpoint, subscription: sub });
+  if (error) throw error;
+}
+
+export async function deletePushSubscription(endpoint) {
+  await sb.from('push_subscriptions').delete().eq('endpoint', endpoint);
+}
+
+/** Manda un aviso: 'goal' al otro jugador, 'test' a este teléfono. */
+export async function notify(type, text) {
+  const { data, error } = await sb.functions.invoke('notify', { body: { type, text } });
+  if (error) throw error;
+  return data;
 }

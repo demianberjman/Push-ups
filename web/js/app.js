@@ -2,6 +2,7 @@
 import * as E from './engine.js';
 import { LIGA, teamName, crestCSS } from './teams.js';
 import * as D from './data.js';
+import { VAPID_PUBLIC_KEY } from './config.js';
 
 // ---------- Utilidades ----------
 
@@ -119,8 +120,54 @@ async function loadAll() {
   st.actas = Object.fromEntries(r.actas.map(a => [a.day, a.payload]));
   st.comodines = r.comodines;
   rebuild();
-  if (!unsub) unsub = D.subscribe(st.team.id, onRemote);
+  if (!unsub) {
+    unsub = D.subscribe(st.team.id, onRemote);
+    syncDevice();
+  }
 }
+
+/** Guarda la zona horaria del teléfono (para los recordatorios) y renueva la suscripción de avisos. */
+async function syncDevice() {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const m = st.members[me()];
+  if (tz && m && m.tz !== tz) { m.tz = tz; D.enqueue({ type: 'updateMember', teamId: st.team.id, role: me(), patch: { tz } }); }
+  if (pushState() === 'on' || (pushSupported() && Notification.permission === 'granted')) {
+    try { await subscribePush(); } catch { /* se reintenta al volver a abrir */ }
+  }
+}
+
+// ---------- Avisos ----------
+
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function pushState() {
+  if (!pushSupported()) return isIOS && !standalone ? 'install' : 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  if (Notification.permission === 'granted' && store.get('c100-push-on', false)) return 'on';
+  return 'off';
+}
+function keyBytes(b64) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+async function subscribePush() {
+  const reg = await navigator.serviceWorker.ready;
+  const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC_KEY) }));
+  await D.savePushSubscription(sub.toJSON());
+  store.set('c100-push-on', true);
+}
+async function enablePush() {
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('Sin permiso no te puedo avisar. Se activa en Ajustes del iPhone → Notificaciones.'); render(); renderLayerForce(); return; }
+    await subscribePush();
+    toast('Avisos activados.');
+  } catch {
+    toast('No se pudieron activar los avisos. Probá de nuevo con conexión.');
+  }
+  render(); renderLayerForce();
+}
+function renderLayerForce() { const l = $('#layer'); if (l) l.dataset.key = ''; renderLayer(); }
 
 let refreshTimer = null;
 function onRemote() {
@@ -176,6 +223,16 @@ function showGoal(day, before) {
   document.body.appendChild(el);
   if (navigator.vibrate) navigator.vibrate(120);
   setTimeout(() => el.remove(), 1500);
+  const text = `Gol de ${st.members[me()].name}. ${clubName()} ${g}–0 ${teamName(m.opponent)}.${g < 2 ? ' Te toca.' : ' Partido ganado.'}`;
+  pendingGoal = text;
+}
+let pendingGoal = null;
+/** El aviso de gol sale cuando la carga ya llegó a la base, así el otro la ve al abrir. */
+function sendPendingGoal(saved) {
+  if (!pendingGoal) return;
+  const text = pendingGoal;
+  pendingGoal = null;
+  Promise.resolve(saved).then(() => D.notify('goal', text)).catch(() => {});
 }
 
 function toast(text) {
@@ -199,7 +256,7 @@ function addEntry(count, day) {
   st.entries.push(e);
   rebuild(); render();
   showGoal(day, before);
-  D.enqueue({ type: 'upsertEntry', row: entryRow(e) });
+  sendPendingGoal(D.enqueue({ type: 'upsertEntry', row: entryRow(e) }));
 }
 
 function updateEntry(id, count) {
@@ -209,7 +266,7 @@ function updateEntry(id, count) {
   e.count = count;
   rebuild(); render();
   showGoal(e.day, before);
-  D.enqueue({ type: 'upsertEntry', row: entryRow(e) });
+  sendPendingGoal(D.enqueue({ type: 'upsertEntry', row: entryRow(e) }));
 }
 
 function deleteEntry(id) {
@@ -228,9 +285,10 @@ function useComodin() {
   D.enqueue({ type: 'comodin', row });
 }
 
-function saveSettings(name, target) {
+function saveSettings(name, target, reminders) {
   const m = st.members[me()];
   const patch = {};
+  if (reminders && JSON.stringify(reminders) !== JSON.stringify(m.reminders)) patch.reminders = reminders;
   const n = name.trim().slice(0, 20);
   if (n && n !== m.name) patch.name = n;
   const from = Math.max(0, today() + 1);
@@ -307,7 +365,11 @@ function hoy() {
   const loadBtn = canEdit(d) ? '<button class="btn" data-a="load">Cargar push-ups</button>' : '';
   const invite = st.members.guest ? '' : `<div class="card"><span class="m">Falta que se una el otro jugador. Pasale este código:</span><div class="code">${esc(st.team.code)}</div><button class="btn ghost" data-a="share">Compartir el código</button></div>`;
   const comodin = comodinAvailable() && canEdit(d) ? '<button class="link" data-a="comodin">¿Enfermo o de viaje? Usar el comodín del mes</button>' : '';
-  return head + err + invite + chips + score + `<div class="card">${pl('owner')}${pl('guest')}</div>` + scen + loadBtn
+  const ps = pushState();
+  const pushCard = (ps === 'off' && !store.get('c100-push-later', false)) || ps === 'install'
+    ? `<div class="card"><b>Activá los avisos</b><span class="m small">${ps === 'install' ? 'Para recibir avisos en el iPhone, abrí la app desde el ícono de inicio.' : `Te aviso cuando ${pname(oth)} mete su gol y te recuerdo a la noche si te falta.`}</span>
+      ${ps === 'off' ? '<div class="grid2"><button class="btn ghost" data-a="push-later">Ahora no</button><button class="btn" style="font-size:18px;padding:12px" data-a="push-on">Activar</button></div>' : ''}</div>` : '';
+  return head + err + invite + pushCard + chips + score + `<div class="card">${pl('owner')}${pl('guest')}</div>` + scen + loadBtn
     + entriesCard(d, 'Lo que cargaste hoy') + yesterdayCard() + comodin + statusCard() + upcomingCard();
 }
 
@@ -555,7 +617,24 @@ function settingsHTML() {
       <div class="r small"><span class="m">${g ? pname('guest') : 'Invitado'}</span><span>${g ? `${targetOf('guest', Math.max(0, today()))} por día` : 'todavía no se unió'}</span></div>
       <div class="r small"><span class="m">Comodín del mes</span><span>${comodinAvailable() ? 'disponible' : 'ya usado'}</span></div>
       ${g ? '' : '<button class="btn ghost" data-a="share">Compartir el código</button>'}</div>
+    ${pushSettings()}
     <button class="btn" data-a="set-save">Guardar</button></div></div>`;
+}
+
+function pushSettings() {
+  const ps = pushState(), m = st.members[me()];
+  const r = m.reminders && m.reminders.length ? m.reminders : [1200, 1380];
+  const t = v => `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`;
+  const status = {
+    on: 'Activados.', off: 'Desactivados.', denied: 'Bloqueados: se activan en Ajustes del iPhone → Notificaciones → Club 100.',
+    install: 'Para recibir avisos en el iPhone, abrí la app desde el ícono de inicio.', unsupported: 'Este navegador no recibe avisos.',
+  }[ps];
+  return `<div class="card" style="background:var(--card2)"><div class="r"><b>Avisos</b><span class="m small">${status}</span></div>
+    ${ps === 'off' ? '<button class="btn ghost" data-a="push-on">Activar avisos</button>' : ''}
+    ${ps === 'on' ? '<button class="btn ghost" data-a="push-test">Mandarme un aviso de prueba</button>' : ''}
+    <div class="r small"><label class="m" for="set-r1">Primer recordatorio</label><input id="set-r1" class="field" style="width:auto;padding:6px 10px;font-size:16px" type="time" step="900" value="${t(r[0])}"></div>
+    <div class="r small"><label class="m" for="set-r2">Último recordatorio</label><input id="set-r2" class="field" style="width:auto;padding:6px 10px;font-size:16px" type="time" step="900" value="${t(r[r.length - 1])}"></div>
+    <span class="m small">Solo suenan los días que todavía no completaste. Se envían en el cuarto de hora del horario elegido.</span></div>`;
 }
 
 function modalHTML() {
@@ -605,7 +684,15 @@ document.addEventListener('click', async ev => {
       $('#set-note').textContent = st.sheet.target === cur ? `Hoy: ${cur}` : `Hoy sigue en ${cur}. Desde mañana: ${st.sheet.target}.`;
       break;
     }
-    case 'set-save': { const name = $('#set-name').value, target = st.sheet.target; st.sheet = null; renderLayer(); saveSettings(name, target); toast('Ajustes guardados.'); break; }
+    case 'set-save': {
+      const name = $('#set-name').value, target = st.sheet.target;
+      const mins = ['#set-r1', '#set-r2'].map(id => $(id)?.value).filter(Boolean).map(v => { const [h, mi] = v.split(':').map(Number); return h * 60 + mi; });
+      const reminders = [...new Set(mins)].sort((x, y) => x - y);
+      st.sheet = null; renderLayer(); saveSettings(name, target, reminders.length ? reminders : null); toast('Ajustes guardados.'); break;
+    }
+    case 'push-on': enablePush(); break;
+    case 'push-test': D.notify('test').then(r => toast(r && r.sent ? 'Te mandé un aviso de prueba.' : 'No llegó: volvé a activar los avisos.')).catch(() => toast('No se pudo mandar la prueba.')); break;
+    case 'push-later': store.set('c100-push-later', true); render(); break;
     case 'share': {
       const text = `Sumate a nuestro equipo en Club de las 100. Instalá la app desde ${location.origin}${location.pathname} y entrá con el código ${st.team.code}`;
       try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast('Copiado. Pegalo en WhatsApp.'); } } catch { /* cancelado */ }
